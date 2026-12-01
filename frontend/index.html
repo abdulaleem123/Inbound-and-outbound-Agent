@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>KFC Voice Ops — Orders & Reservations</title>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --card: #1a1d27;
+      --text: #f5f5f5;
+      --muted: #9aa3b2;
+      --accent: #e4002b;
+      --ok: #22c55e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: "Segoe UI", system-ui, sans-serif;
+      background: radial-gradient(1200px 600px at 10% -10%, #3a0a14 0%, var(--bg) 55%);
+      color: var(--text); min-height: 100vh;
+    }
+    header {
+      padding: 28px 32px 8px; display: flex; justify-content: space-between; align-items: end; gap: 16px; flex-wrap: wrap;
+    }
+    h1 { margin: 0; font-size: 1.75rem; }
+    .sub { color: var(--muted); margin-top: 6px; }
+    .badge { background: var(--accent); color: #fff; padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+    nav { display: flex; gap: 8px; padding: 16px 32px; flex-wrap: wrap; }
+    nav button {
+      background: transparent; border: 1px solid #2a3142; color: var(--text);
+      padding: 10px 16px; border-radius: 10px; cursor: pointer;
+    }
+    nav button.active { background: var(--accent); border-color: var(--accent); }
+    main { padding: 8px 32px 40px; }
+    .grid { display: grid; gap: 14px; }
+    .card {
+      background: var(--card); border: 1px solid #2a3142; border-radius: 14px; padding: 16px 18px;
+    }
+    .card h3 { margin: 0 0 8px; font-size: 1.05rem; }
+    .meta { color: var(--muted); font-size: 0.9rem; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.92rem; }
+    th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #2a3142; }
+    th { color: var(--muted); font-weight: 600; }
+    .total { font-size: 1.15rem; font-weight: 700; color: #fff; margin-top: 10px; }
+    .ok { color: var(--ok); }
+    .bad { color: #f87171; }
+    .empty { color: var(--muted); padding: 24px; text-align: center; }
+    a { color: #93c5fd; }
+    .dial {
+      margin: 8px 32px 0; background: var(--card); border: 1px solid #2a3142; border-radius: 14px;
+      padding: 16px 18px; display: grid; gap: 10px; grid-template-columns: 1.2fr 1fr 1.4fr auto; align-items: end;
+    }
+    .dial label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 6px; }
+    .dial input {
+      width: 100%; background: #12151e; border: 1px solid #2a3142; color: var(--text);
+      border-radius: 10px; padding: 10px 12px; font-size: 14px;
+    }
+    .dial button {
+      background: var(--accent); color: #fff; border: 0; border-radius: 10px;
+      padding: 11px 18px; font-weight: 700; cursor: pointer; white-space: nowrap;
+    }
+    .dial .msg { grid-column: 1 / -1; font-size: 13px; color: var(--muted); min-height: 1.2em; }
+    @media (max-width: 900px) {
+      .dial { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>KFC Voice Ops</h1>
+      <p class="sub">Orders with prices · Reservations · Meetings · Email + Calendar</p>
+    </div>
+    <span class="badge">Live with Voice Agent</span>
+  </header>
+
+  <section class="dial">
+    <div>
+      <label>Phone number (outbound)</label>
+      <input id="phone" placeholder="+923001234567" />
+    </div>
+    <div>
+      <label>Contact name</label>
+      <input id="name" placeholder="Saif" />
+    </div>
+    <div>
+      <label>Email (optional)</label>
+      <input id="email" placeholder="guest@email.com" />
+    </div>
+    <button id="callBtn" type="button">Call now</button>
+    <div class="msg" id="dialMsg">Write the number above with country code, then press Call now.</div>
+  </section>
+
+  <nav>
+    <button class="active" data-tab="live">Live Call Cart</button>
+    <button data-tab="orders">Orders / Invoices</button>
+    <button data-tab="reservations">Reservations</button>
+    <button data-tab="meetings">Meetings</button>
+    <button data-tab="menu">Menu</button>
+  </nav>
+  <main>
+    <div id="panel" class="grid"></div>
+  </main>
+  <script>
+    const panel = document.getElementById("panel");
+    let tab = "live";
+
+    function money(n, c = "PKR") {
+      return `${c} ${Number(n || 0).toFixed(2)}`;
+    }
+
+    function emailBadge(item) {
+      if (item.email_sent) return `<span class="ok">email sent</span>`;
+      return `<span class="bad">email failed${item.email_error ? ": " + item.email_error : ""}</span>`;
+    }
+
+    let firstLoad = true;
+    let lastHtml = "";
+
+    async function load(showSpinner = false) {
+      if (showSpinner || firstLoad) {
+        panel.innerHTML = `<div class="empty">Loading…</div>`;
+      }
+      try {
+        let html = "";
+        if (tab === "menu") {
+          const res = await fetch("/api/menu");
+          const data = await res.json();
+          html = `
+            <div class="card">
+              <h3>Menu (PKR)</h3>
+              <table>
+                <tr><th>Item</th><th>Unit price</th></tr>
+                ${(data.items || []).map((i) => `<tr><td>${i.name}</td><td>${money(i.unit_price)}</td></tr>`).join("")}
+              </table>
+            </div>`;
+        } else if (tab === "live") {
+          const res = await fetch("/api/live-orders");
+          const data = await res.json();
+          const items = data.items || [];
+          if (!items.length) {
+            html = `<div class="empty">No live call cart yet — items appear here one-by-one while the customer orders on the call.</div>`;
+          } else {
+            html = items.map((o) => `
+              <div class="card">
+                <h3><span class="badge">LIVE</span> ${o.id} — ${o.customer_name || "Guest"}</h3>
+                <div class="meta">${o.customer_phone || ""} · updated ${o.updated_at || o.created_at || ""}</div>
+                <table>
+                  <tr><th>Item</th><th>Qty</th><th>Unit</th><th>Line</th></tr>
+                  ${(o.items || []).map((i) => `
+                    <tr>
+                      <td>${i.name}</td><td>${i.qty}</td>
+                      <td>${money(i.unit_price, o.currency)}</td>
+                      <td>${money(i.line_total, o.currency)}</td>
+                    </tr>`).join("")}
+                </table>
+                <div class="total">Running total: ${money(o.total, o.currency)}</div>
+              </div>`).join("");
+          }
+        } else {
+          const path = tab === "orders" ? "/api/orders" : tab === "reservations" ? "/api/reservations" : "/api/meetings";
+          const res = await fetch(path);
+          const data = await res.json();
+          const items = data.items || [];
+          if (!items.length) {
+            html = `<div class="empty">No ${tab} yet. Place an order or book via the voice agent.</div>`;
+          } else if (tab === "orders") {
+            html = items.map((o) => `
+              <div class="card">
+                <h3>${o.id} — ${o.customer_name || "Guest"}</h3>
+                <div class="meta">${o.customer_email || ""} · ${o.customer_phone || ""} · ${o.created_at || ""} · ${emailBadge(o)}
+                  ${o.pdf_file ? ` · <a href="/api/invoices/${o.id}/pdf" target="_blank">Download PDF</a>` : ""}
+                </div>
+                <table>
+                  <tr><th>Item</th><th>Qty</th><th>Unit</th><th>Line</th></tr>
+                  ${(o.items || []).map((i) => `
+                    <tr>
+                      <td>${i.name}</td><td>${i.qty}</td>
+                      <td>${money(i.unit_price, o.currency)}</td>
+                      <td>${money(i.line_total, o.currency)}</td>
+                    </tr>`).join("")}
+                </table>
+                <div class="total">Grand total: ${money(o.total, o.currency)}</div>
+              </div>`).join("");
+          } else if (tab === "reservations") {
+            html = items.map((r) => `
+              <div class="card">
+                <h3>${r.id} — ${r.customer_name}</h3>
+                <div class="meta">${r.customer_email} · ${emailBadge(r)}</div>
+                <p>When: <b>${r.when}</b></p>
+                <p>Party: <b>${r.party_size}</b> · Branch: <b>${r.branch_or_city || "-"}</b></p>
+                <p class="meta">${r.notes || ""}</p>
+                <p>${r.thanks || "Thanks for choosing KFC!"}</p>
+              </div>`).join("");
+          } else {
+            html = items.map((m) => `
+              <div class="card">
+                <h3>${m.id} — ${m.customer_name}</h3>
+                <div class="meta">${m.customer_email} · ${emailBadge(m)}</div>
+                <p>When: <b>${m.when}</b> · ${m.duration_minutes || 30} min</p>
+                <p>Meet: ${m.meet_link ? `<a href="${m.meet_link}" target="_blank">${m.meet_link}</a>` : "-"}</p>
+              </div>`).join("");
+          }
+        }
+        // Only rewrite DOM when content changed → no flicker
+        if (html !== lastHtml) {
+          panel.innerHTML = html;
+          lastHtml = html;
+        }
+        firstLoad = false;
+      } catch (e) {
+        panel.innerHTML = `<div class="empty bad">Failed to load: ${e}</div>`;
+        lastHtml = "";
+      }
+    }
+
+    document.querySelectorAll("nav button").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("nav button").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        tab = btn.dataset.tab;
+        lastHtml = "";
+        firstLoad = true;
+        load(true);
+      });
+    });
+
+    document.getElementById("callBtn").addEventListener("click", async () => {
+      const phone = document.getElementById("phone").value.trim();
+      const name = document.getElementById("name").value.trim() || "Guest";
+      const email = document.getElementById("email").value.trim();
+      const msg = document.getElementById("dialMsg");
+      if (!phone) {
+        msg.textContent = "Enter a phone number first (e.g. +923001234567).";
+        msg.className = "msg bad";
+        return;
+      }
+      msg.textContent = "Calling…";
+      msg.className = "msg";
+      try {
+        const res = await fetch("/call/outbound", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            lead: {
+              phone_number: phone,
+              contact_name: name,
+              email: email,
+              company_name: "",
+              notes: "ui outbound",
+            },
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Call failed");
+        msg.textContent = `${data.message || "Queued"} · ${data.phone || phone}`;
+        msg.className = "msg ok";
+      } catch (e) {
+        msg.textContent = String(e.message || e);
+        msg.className = "msg bad";
+      }
+    });
+
+    load(true);
+    // Fast poll so live call cart updates item-by-item
+    setInterval(() => load(false), 2500);
+  </script>
+</body>
+</html>

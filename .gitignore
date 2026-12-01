@@ -1,0 +1,31 @@
+# Secrets & local env
+.env
+.env.local
+.env.*.local
+
+# Python
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# Runtime / CRM data (PII, transcripts, invoices)
+data/
+KMS/logs/
+
+# SIP trunk / dispatch files with real IDs or credentials (use *.example.json)
+outbound-trunk.json
+inbound-trunk.json
+dispatch-rule-inbound.json
+dispatch-rule-outbound.json
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log

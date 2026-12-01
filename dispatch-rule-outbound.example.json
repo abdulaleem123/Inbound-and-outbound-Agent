@@ -1,0 +1,9 @@
+{
+  "rule": {
+    "dispatchRuleIndividual": {
+      "roomPrefix": "outbound-"
+    }
+  },
+  "trunkIds": ["ST_YOUR_OUTBOUND_TRUNK_ID"],
+  "metadata": "{\"direction\":\"outbound\"}"
+}

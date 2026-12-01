@@ -1,0 +1,16 @@
+{
+  "name": "Inbound Rule",
+  "rule": {
+    "dispatchRuleIndividual": {
+      "roomPrefix": "inbound-"
+    }
+  },
+  "trunkIds": ["ST_YOUR_INBOUND_TRUNK_ID"],
+  "roomConfig": {
+    "agents": [
+      {
+        "agentName": "slic-faq-agent"
+      }
+    ]
+  }
+}

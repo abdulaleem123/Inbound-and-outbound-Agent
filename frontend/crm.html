@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Voice Agent CRM</title>
+  <style>
+    :root {
+      --bg:#0b1020; --panel:#121a2f; --card:#162038; --line:#243151;
+      --text:#eef3ff; --muted:#93a0bd; --accent:#3b82f6; --hot:#ef4444;
+      --warm:#f59e0b; --cold:#64748b; --ok:#22c55e;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;font-family:"Segoe UI",system-ui,sans-serif;background:radial-gradient(900px 500px at 0% 0%,#1a2748,var(--bg));color:var(--text);min-height:100vh}
+    .layout{display:grid;grid-template-columns:240px 1fr;min-height:100vh}
+    aside{background:rgba(10,14,28,.9);border-right:1px solid var(--line);padding:20px 14px}
+    .brand{font-weight:700;font-size:1.1rem;margin:0 0 4px}
+    .brand span{color:var(--accent)}
+    .hint{color:var(--muted);font-size:12px;margin-bottom:18px}
+    aside button{width:100%;text-align:left;background:transparent;border:0;color:var(--text);padding:10px 12px;border-radius:10px;cursor:pointer;margin-bottom:4px}
+    aside button.active, aside button:hover{background:rgba(59,130,246,.15)}
+    main{padding:22px 24px 40px}
+    h1{margin:0 0 6px;font-size:1.6rem}
+    .sub{color:var(--muted);margin-bottom:18px}
+    .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:18px}
+    .stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+    .stat .k{color:var(--muted);font-size:12px}
+    .stat .v{font-size:1.5rem;font-weight:700;margin-top:6px}
+    .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:12px}
+    table{width:100%;border-collapse:collapse;font-size:.92rem}
+    th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+    th{color:var(--muted);font-weight:600}
+    .pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;text-transform:uppercase}
+    .hot{background:rgba(239,68,68,.2);color:#fecaca}
+    .warm{background:rgba(245,158,11,.2);color:#fde68a}
+    .cold{background:rgba(100,116,139,.25);color:#cbd5e1}
+    .ok{color:var(--ok)} .bad{color:#f87171} .muted{color:var(--muted)}
+    input,select,textarea{width:100%;background:#0d1426;border:1px solid var(--line);color:var(--text);border-radius:10px;padding:10px 12px}
+    label{display:block;font-size:12px;color:var(--muted);margin:0 0 6px}
+    .row{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+    button.primary{background:var(--accent);color:#fff;border:0;border-radius:10px;padding:10px 14px;font-weight:700;cursor:pointer}
+    .empty{padding:28px;text-align:center;color:var(--muted)}
+    a{color:#93c5fd}
+    .topbar{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:end;margin-bottom:8px}
+    pre.transcript{white-space:pre-wrap;background:#0d1426;border:1px solid var(--line);border-radius:10px;padding:12px;max-height:280px;overflow:auto;font-size:12px}
+    @media(max-width:900px){.layout{grid-template-columns:1fr} aside{display:flex;gap:6px;overflow:auto;border-right:0;border-bottom:1px solid var(--line)} aside button{width:auto;white-space:nowrap}}
+  </style>
+</head>
+<body>
+<div class="layout">
+  <aside>
+    <div class="brand">Voice <span>CRM</span></div>
+    <div class="hint">One number = one company · multi-industry KBs</div>
+    <button class="active" data-page="dashboard">Dashboard</button>
+    <button data-page="leads">Leads</button>
+    <button data-page="calls">Calls</button>
+    <button data-page="conversations">Conversations</button>
+    <button data-page="followups">Follow-ups</button>
+    <button data-page="campaign">Campaign</button>
+    <button data-page="settings">Agent Setup</button>
+    <button data-page="knowledge">Industries / KB</button>
+    <button data-page="ops">Restaurant Ops</button>
+  </aside>
+  <main>
+    <div class="topbar">
+      <div>
+        <h1 id="title">Dashboard</h1>
+        <div class="sub" id="subtitle">Inbound + outbound calls tracked in one place</div>
+      </div>
+      <a href="/ops">Open restaurant dial / orders UI →</a>
+    </div>
+    <div id="content"></div>
+  </main>
+</div>
+<script>
+  let page = "dashboard";
+  const content = document.getElementById("content");
+  const title = document.getElementById("title");
+  const subtitle = document.getElementById("subtitle");
+
+  document.querySelectorAll("aside button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      if (btn.dataset.page === "ops") { location.href = "/ops"; return; }
+      document.querySelectorAll("aside button").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      page = btn.dataset.page;
+      load();
+    });
+  });
+
+  function pill(r) {
+    const v = (r || "cold").toLowerCase();
+    return `<span class="pill ${v}">${v}</span>`;
+  }
+
+  function escapeHtml(s) {
+    return String(s || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+  }
+
+  function scriptTranscript(turns, callerName) {
+    if (!turns || !turns.length) return "";
+    const caller = (callerName || "CALLER").toUpperCase();
+    return turns.map(t => {
+      const role = String(t.role || "").toLowerCase();
+      const who = (role === "assistant" || role === "agent") ? "AYESHA" : caller;
+      const body = String(t.text || "").replace(/\\n/g, "\n").trim();
+      if (!body) return "";
+      return `${who}:\n    ${body.split("\n").join("\n    ")}\n`;
+    }).filter(Boolean).join("\n");
+  }
+
+  async function load() {
+    content.innerHTML = `<div class="empty">Loading…</div>`;
+    try {
+      if (page === "dashboard") return renderDashboard();
+      if (page === "leads") return renderLeads();
+      if (page === "calls") return renderCalls();
+      if (page === "conversations") return renderConversations();
+      if (page === "followups") return renderFollowups();
+      if (page === "campaign") return renderCampaign();
+      if (page === "settings") return renderSettings();
+      if (page === "knowledge") return renderKnowledge();
+    } catch (e) {
+      content.innerHTML = `<div class="empty bad">${e}</div>`;
+    }
+  }
+
+  async function renderDashboard() {
+    title.textContent = "Dashboard";
+    subtitle.textContent = "Call totals, follow-ups, meetings, lead ratings";
+    const d = await (await fetch("/crm/dashboard")).json();
+    content.innerHTML = `
+      <div class="stats">
+        <div class="stat"><div class="k">Total calls</div><div class="v">${d.total_calls}</div></div>
+        <div class="stat"><div class="k">Answered</div><div class="v">${d.calls_answered}</div></div>
+        <div class="stat"><div class="k">Hung up</div><div class="v">${d.calls_hung_up}</div></div>
+        <div class="stat"><div class="k">Inbound / Outbound</div><div class="v">${d.inbound} / ${d.outbound}</div></div>
+        <div class="stat"><div class="k">Follow-ups pending</div><div class="v">${d.follow_ups_pending}</div></div>
+        <div class="stat"><div class="k">Meetings booked</div><div class="v">${d.meetings_booked}</div></div>
+        <div class="stat"><div class="k">Hot / Warm / Cold</div><div class="v">${d.leads_hot}/${d.leads_warm}/${d.leads_cold}</div></div>
+        <div class="stat"><div class="k">Avg call (sec)</div><div class="v">${d.avg_call_duration_sec}</div></div>
+      </div>
+      <div class="card">
+        <h3 style="margin-top:0">Agent</h3>
+        <p class="muted">${d.settings.agent_display_name} · ${d.settings.voice} · ${d.settings.country} · ${d.settings.niche} · target: ${d.settings.target}</p>
+        <p class="muted">Follow-ups: ${(d.settings.follow_up_days||[]).join(", ")}</p>
+      </div>`;
+  }
+
+  async function renderLeads() {
+    title.textContent = "Leads";
+    subtitle.textContent = "Excel uploads marked Processed · rated Hot / Warm / Cold";
+    const data = await (await fetch("/crm/leads")).json();
+    const items = data.items || [];
+    content.innerHTML = `
+      <div class="card">
+        <div class="row" style="align-items:end">
+          <div>
+            <label>Upload contacts (CSV / Excel)</label>
+            <input type="file" id="csv" accept=".csv,.txt,.xlsx,.xls" />
+          </div>
+          <button class="primary" id="uploadBtn">Upload → Processed</button>
+        </div>
+        <p class="muted" id="upMsg" style="margin:10px 0 0">Saved into CRM + call queue (approve to dial — restaurant voice unchanged).</p>
+      </div>
+      <div class="card">
+        ${items.length ? `<table>
+          <tr><th>Name</th><th>Phone</th><th>Email</th><th>Status</th><th>Rating</th><th>Follow-up</th><th></th></tr>
+          ${items.map(l => `<tr>
+            <td>${l.name||"-"}</td><td>${l.phone||"-"}</td><td>${l.email||"-"}</td>
+            <td>${l.status||"-"}</td><td>${pill(l.rating)}</td>
+            <td>${l.follow_up_at ? new Date(l.follow_up_at).toLocaleString() : "-"}</td>
+            <td><button class="primary" data-fu="${l.id}">Schedule Mon/Thu/Sat</button></td>
+          </tr>`).join("")}
+        </table>` : `<div class="empty">No leads yet</div>`}
+      </div>`;
+    document.getElementById("uploadBtn").onclick = async () => {
+      const f = document.getElementById("csv").files[0];
+      const msg = document.getElementById("upMsg");
+      if (!f) { msg.textContent = "Choose a CSV file first."; return; }
+      const fd = new FormData(); fd.append("file", f);
+      const res = await fetch("/crm/leads/upload", { method:"POST", body: fd });
+      const j = await res.json();
+      msg.textContent = res.ok ? `Processed ${j.imported} contacts.` : (j.detail||"Upload failed");
+      if (res.ok) renderLeads();
+    };
+    content.querySelectorAll("[data-fu]").forEach(btn => btn.onclick = async () => {
+      await fetch(`/crm/leads/${btn.dataset.fu}/follow-up`, { method:"POST" });
+      renderLeads();
+    });
+  }
+
+  async function renderCalls() {
+    title.textContent = "Calls";
+    subtitle.textContent = "All inbound and outbound calls in the CRM";
+    const data = await (await fetch("/crm/calls")).json();
+    const items = data.items || [];
+    content.innerHTML = `<div class="card">${items.length ? `<table>
+      <tr><th>ID</th><th>Dir</th><th>Contact</th><th>Phone</th><th>Status</th><th>Started</th><th>Duration</th></tr>
+      ${items.map(c => `<tr>
+        <td>${c.id}</td><td>${c.direction}</td><td>${c.contact_name||"-"}</td>
+        <td>${c.phone||"-"}</td><td>${c.status}</td>
+        <td>${c.started_at ? new Date(c.started_at).toLocaleString() : "-"}</td>
+        <td>${c.duration_sec||0}s</td>
+      </tr>`).join("")}
+    </table>` : `<div class="empty">No calls logged yet — make an inbound/outbound call</div>`}</div>`;
+  }
+
+  async function renderConversations() {
+    title.textContent = "Conversations";
+    subtitle.textContent = "Transcripts, collected details, meeting / order / reservation status";
+    const data = await (await fetch("/crm/conversations")).json();
+    const items = data.items || [];
+    content.innerHTML = items.length ? items.map(c => `
+      <div class="card">
+        <h3 style="margin:0 0 6px">${c.contact_name||"Guest"} · ${c.phone||""} ${pill(c.rating)}</h3>
+        <p class="muted">Meeting: ${c.meeting_booked?"yes":"no"} · Reservation: ${c.reservation_booked?"yes":"no"} · Order: ${c.order_placed?"yes":"no"}</p>
+        <p class="muted">Collected — name: ${(c.collected&&c.collected.name)||"-"} · email: ${(c.collected&&c.collected.email)||c.email||"-"} · phone: ${(c.collected&&c.collected.phone)||c.phone||"-"}</p>
+        <pre class="transcript">${escapeHtml(scriptTranscript(c.transcript||[], c.contact_name)) || "No transcript lines yet"}</pre>
+        <p>
+          <a href="/crm/transcripts/${c.call_id}.pdf" target="_blank">Download transcript PDF</a>
+          · <a href="/crm/transcripts/${c.call_id}.txt" target="_blank">TXT</a>
+          ${c.recording_url ? ` · <a href="${c.recording_url}" target="_blank">Recording</a>` : ` · <span class="muted">Recording: enable LiveKit egress later</span>`}
+        </p>
+      </div>`).join("") : `<div class="empty">No conversations yet</div>`;
+  }
+
+  async function renderFollowups() {
+    title.textContent = "Follow-ups";
+    const s = await (await fetch("/crm/settings")).json();
+    const days = (s.follow_up_days || []).join(", ") || "not set";
+    subtitle.textContent = `Custom schedule: ${days} @ ${s.follow_up_hour_utc ?? 10}:00 UTC — change in Agent Setup`;
+    const data = await (await fetch("/crm/leads?status=follow_up")).json();
+    const items = data.items || [];
+    content.innerHTML = `<div class="card">${items.length ? `<table>
+      <tr><th>Name</th><th>Phone</th><th>Rating</th><th>Next follow-up</th></tr>
+      ${items.map(l => `<tr><td>${l.name||"-"}</td><td>${l.phone||"-"}</td><td>${pill(l.rating)}</td><td>${l.follow_up_at?new Date(l.follow_up_at).toLocaleString():"-"}</td></tr>`).join("")}
+    </table>` : `<div class="empty">No follow-ups scheduled</div>`}</div>`;
+  }
+
+  async function renderCampaign() {
+    title.textContent = "Campaign";
+    subtitle.textContent = "Start / Pause / Resume outbound dialing — Manual approve or Auto dial";
+    const data = await (await fetch("/crm/campaign")).json();
+    const c = data.campaign || {};
+    content.innerHTML = `<div class="card">
+      <div class="stats">
+        <div class="stat"><div class="k">Status</div><div class="v">${c.status||"stopped"}</div></div>
+        <div class="stat"><div class="k">Dial mode</div><div class="v">${c.dial_mode||"manual"}</div></div>
+        <div class="stat"><div class="k">Calls started</div><div class="v">${c.calls_started||0}</div></div>
+        <div class="stat"><div class="k">Eligible / Pending</div><div class="v">${data.eligible||0} / ${data.pending_approval||0}</div></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <div><label>Mode when starting</label>
+          <select id="campMode">
+            <option value="manual">Manual (approve each lead)</option>
+            <option value="auto">Auto (dial queue while running)</option>
+          </select>
+        </div>
+      </div>
+      <p style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap">
+        <button class="primary" id="campStart">Start</button>
+        <button class="primary" id="campPause" style="background:#f59e0b">Pause</button>
+        <button class="primary" id="campResume" style="background:#22c55e">Resume</button>
+        <button id="campStop" style="background:#7f1d1d;color:#fff;border:0;border-radius:10px;padding:10px 14px;cursor:pointer">Stop</button>
+        <span class="muted" id="campMsg">${c.last_error||""}</span>
+      </p>
+      <p class="muted">Auto mode dials one eligible lead at a time while status is running. Pause freezes new dials; Resume continues.</p>
+    </div>`;
+    document.getElementById("campMode").value = c.dial_mode || "manual";
+    const act = async (path, qs="") => {
+      const res = await fetch(`/crm/campaign/${path}${qs}`, { method:"POST" });
+      const j = await res.json().catch(()=>({}));
+      document.getElementById("campMsg").textContent = res.ok ? `OK — ${j.campaign?.status||""}` : (j.detail||"Failed");
+      if (res.ok) setTimeout(renderCampaign, 400);
+    };
+    document.getElementById("campStart").onclick = () => act("start", `?dial_mode=${document.getElementById("campMode").value}`);
+    document.getElementById("campPause").onclick = () => act("pause");
+    document.getElementById("campResume").onclick = () => act("resume");
+    document.getElementById("campStop").onclick = () => act("stop");
+  }
+
+  async function renderSettings() {
+    title.textContent = "Agent Setup";
+    subtitle.textContent = "Voice, follow-up days, privacy & recording controls";
+    const s = await (await fetch("/crm/settings")).json();
+    const dayList = ["monday","tuesday","wednesday","thursday","friday","saturday","sunday"];
+    const selected = new Set((s.follow_up_days||[]).map(d => String(d).toLowerCase()));
+    content.innerHTML = `<div class="card">
+      <div class="row">
+        <div><label>Display name</label><input id="agent_display_name" value="${s.agent_display_name||""}" /></div>
+        <div><label>Voice</label><select id="voice"><option value="female">Female</option><option value="male">Male</option></select></div>
+        <div><label>Country</label><input id="country" value="${s.country||""}" /></div>
+        <div><label>Language</label><input id="language" value="${s.language||""}" /></div>
+        <div><label>Niche</label><input id="niche" value="${s.niche||""}" /></div>
+        <div><label>Target</label><input id="target" value="${s.target||""}" /></div>
+        <div><label>Realtime voice id</label><input id="realtime_voice" value="${s.realtime_voice||"coral"}" /></div>
+        <div><label>Follow-up hour (UTC)</label><input id="follow_up_hour_utc" type="number" min="0" max="23" value="${s.follow_up_hour_utc??10}" /></div>
+        <div><label>Default campaign dial mode</label>
+          <select id="campaign_dial_mode"><option value="manual">Manual</option><option value="auto">Auto</option></select>
+        </div>
+      </div>
+      <p style="margin-top:14px"><label>Follow-up days (custom)</label></p>
+      <div class="row" id="fuDays">${dayList.map(d => `<label style="display:flex;gap:8px;align-items:center;color:var(--text)"><input type="checkbox" value="${d}" ${selected.has(d)?"checked":""}/> ${d}</label>`).join("")}</div>
+      <h3 style="margin:22px 0 8px">Privacy & recording</h3>
+      <div class="row">
+        <div style="grid-column:1/-1"><label>Privacy notice (shown to ops)</label><textarea id="privacy_notice" rows="3">${(s.privacy_notice||"").replace(/</g,"&lt;")}</textarea></div>
+        <div><label>Store transcripts</label><select id="store_transcripts"><option value="true">Yes</option><option value="false">No</option></select></div>
+        <div><label>Recording enabled</label><select id="recording_enabled"><option value="false">No (egress later)</option><option value="true">Yes</option></select></div>
+        <div><label>Require recording consent</label><select id="recording_consent_required"><option value="true">Yes</option><option value="false">No</option></select></div>
+        <div><label>Data retention (days)</label><input id="data_retention_days" type="number" min="7" value="${s.data_retention_days??90}" /></div>
+      </div>
+      <p style="margin-top:14px">
+        <button class="primary" id="saveSettings">Save settings</button>
+        <button id="purgeBtn" style="margin-left:8px;background:#7f1d1d;color:#fff;border:0;border-radius:10px;padding:10px 14px;cursor:pointer">Purge old data now</button>
+        <span class="muted" id="saveMsg"></span>
+      </p>
+      <p class="muted">Hot leads = buying/booking intent only. Contact details alone stay Warm/Cold.</p>
+    </div>`;
+    document.getElementById("voice").value = s.voice || "female";
+    document.getElementById("campaign_dial_mode").value = s.campaign_dial_mode || "manual";
+    document.getElementById("store_transcripts").value = String(s.store_transcripts !== false);
+    document.getElementById("recording_enabled").value = String(!!s.recording_enabled);
+    document.getElementById("recording_consent_required").value = String(s.recording_consent_required !== false);
+    document.getElementById("saveSettings").onclick = async () => {
+      const days = [...document.querySelectorAll("#fuDays input:checked")].map(x => x.value);
+      const body = {
+        agent_display_name: document.getElementById("agent_display_name").value,
+        voice: document.getElementById("voice").value,
+        country: document.getElementById("country").value,
+        language: document.getElementById("language").value,
+        niche: document.getElementById("niche").value,
+        target: document.getElementById("target").value,
+        realtime_voice: document.getElementById("realtime_voice").value,
+        follow_up_days: days,
+        follow_up_hour_utc: Number(document.getElementById("follow_up_hour_utc").value || 10),
+        campaign_dial_mode: document.getElementById("campaign_dial_mode").value,
+        privacy_notice: document.getElementById("privacy_notice").value,
+        store_transcripts: document.getElementById("store_transcripts").value === "true",
+        recording_enabled: document.getElementById("recording_enabled").value === "true",
+        recording_consent_required: document.getElementById("recording_consent_required").value === "true",
+        data_retention_days: Number(document.getElementById("data_retention_days").value || 90),
+      };
+      const res = await fetch("/crm/settings", { method:"PUT", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body) });
+      document.getElementById("saveMsg").textContent = res.ok ? "Saved." : "Failed";
+    };
+    document.getElementById("purgeBtn").onclick = async () => {
+      const res = await fetch("/crm/privacy/purge", { method:"POST" });
+      const j = await res.json().catch(()=>({}));
+      document.getElementById("saveMsg").textContent = res.ok
+        ? `Purged files=${j.files_removed||0}, calls cleared=${j.calls_cleared||0}`
+        : "Purge failed";
+    };
+  }
+
+  async function renderKnowledge() {
+    title.textContent = "Industries / Knowledge Bases";
+    subtitle.textContent = "Each industry has its own KB, phone number, and agent name — one number handles one company only";
+    const data = await (await fetch("/crm/industries")).json();
+    const items = data.items || [];
+    const activeId = data.active_id;
+    content.innerHTML = `
+      <div class="card">
+        <p class="muted" style="margin-top:0">${data.rule || ""}</p>
+        <div class="row" style="align-items:end">
+          <div><label>New company name</label><input id="newName" placeholder="e.g. Acme Insurance" /></div>
+          <div><label>Industry type</label><input id="newIndustry" placeholder="insurance / restaurant / retail" /></div>
+          <div><label>Phone (unique)</label><input id="newPhone" placeholder="+1..." /></div>
+          <div><label>LiveKit agent_name</label><input id="newAgent" placeholder="acme-insurance-agent" /></div>
+          <div><button class="primary" id="addIndustry">Add industry</button></div>
+        </div>
+        <p class="muted" id="indMsg"></p>
+      </div>
+      ${(items.map(ind => {
+        const isActive = ind.id === activeId;
+        const faqText = (ind.faq||[]).map(f => `Q: ${f.question||""}\nA: ${f.answer||""}`).join("\n\n");
+        const menuText = (ind.menu||[]).map(m => `${m.name}|${m.unit_price}`).join("\n");
+        return `<div class="card" data-ind="${ind.id}">
+          <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center">
+            <h3 style="margin:0">${ind.name||"-"} ${isActive ? '<span class="pill ok">ACTIVE</span>' : ""}</h3>
+            <div>
+              ${isActive ? "" : `<button class="primary" data-activate="${ind.id}">Make active</button>`}
+              ${ind.id === "ind_kfc" ? "" : `<button data-del="${ind.id}" style="margin-left:6px;background:#7f1d1d;color:#fff;border:0;border-radius:10px;padding:10px 12px;cursor:pointer">Delete</button>`}
+            </div>
+          </div>
+          <div class="row" style="margin-top:12px">
+            <div><label>Company name</label><input data-f="name" value="${ind.name||""}" /></div>
+            <div><label>Industry / niche</label><input data-f="industry" value="${ind.industry||ind.niche||""}" /></div>
+            <div><label>Phone number (unique)</label><input data-f="phone_number" value="${ind.phone_number||""}" /></div>
+            <div><label>LiveKit agent_name</label><input data-f="agent_name" value="${ind.agent_name||""}" /></div>
+            <div><label>Agent display name</label><input data-f="agent_display_name" value="${ind.agent_display_name||""}" /></div>
+            <div><label>Helpline</label><input data-f="helpline" value="${(ind.company&&ind.company.helpline)||""}" /></div>
+            <div><label>Website</label><input data-f="website" value="${(ind.company&&ind.company.website)||""}" /></div>
+            <div><label>Hours</label><input data-f="hours_en" value="${(ind.company&&ind.company.hours_en)||""}" /></div>
+          </div>
+          <div class="row" style="margin-top:10px">
+            <div><label>Supports orders</label><select data-f="supports_orders"><option value="true">Yes</option><option value="false">No</option></select></div>
+            <div><label>Supports reservations</label><select data-f="supports_reservations"><option value="true">Yes</option><option value="false">No</option></select></div>
+            <div><label>Supports meetings</label><select data-f="supports_meetings"><option value="true">Yes</option><option value="false">No</option></select></div>
+          </div>
+          <div style="margin-top:10px"><label>Inbound greeting</label><textarea data-f="inbound_en" rows="2">${(ind.greetings&&ind.greetings.inbound_en)||""}</textarea></div>
+          <div style="margin-top:10px"><label>FAQ (Q: / A: blocks)</label><textarea data-f="faq_raw" rows="8">${faqText.replace(/</g,"&lt;")}</textarea></div>
+          <div style="margin-top:10px"><label>Menu / priced items (Name|Price per line)</label><textarea data-f="menu_raw" rows="5">${menuText.replace(/</g,"&lt;")}</textarea></div>
+          <p style="margin-top:12px"><button class="primary" data-save="${ind.id}">Save KB</button> <span class="muted" data-savemsg="${ind.id}"></span></p>
+          <p class="muted">Other industry? Assign a <b>different</b> Telnyx number + run another agent with that agent_name.</p>
+        </div>`;
+      }).join("")) || `<div class="empty">No industries yet</div>`}
+    `;
+
+    items.forEach(ind => {
+      const card = content.querySelector(`[data-ind="${ind.id}"]`);
+      if (!card) return;
+      card.querySelector('[data-f="supports_orders"]').value = String(!!ind.supports_orders);
+      card.querySelector('[data-f="supports_reservations"]').value = String(!!ind.supports_reservations);
+      card.querySelector('[data-f="supports_meetings"]').value = String(ind.supports_meetings !== false);
+    });
+
+    document.getElementById("addIndustry").onclick = async () => {
+      const body = {
+        name: document.getElementById("newName").value,
+        industry: document.getElementById("newIndustry").value || "general",
+        phone_number: document.getElementById("newPhone").value,
+        agent_name: document.getElementById("newAgent").value,
+      };
+      const res = await fetch("/crm/industries", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body) });
+      const j = await res.json().catch(()=>({}));
+      document.getElementById("indMsg").textContent = res.ok ? `Added ${j.name}. Assign unique number + activate when ready.` : (j.detail || "Failed");
+      if (res.ok) renderKnowledge();
+    };
+
+    content.querySelectorAll("[data-activate]").forEach(btn => {
+      btn.onclick = async () => {
+        const res = await fetch(`/crm/industries/${btn.dataset.activate}/activate`, { method:"POST" });
+        const j = await res.json().catch(()=>({}));
+        alert(res.ok ? (j.note || "Activated") : (j.detail || "Failed"));
+        if (res.ok) renderKnowledge();
+      };
+    });
+
+    content.querySelectorAll("[data-del]").forEach(btn => {
+      btn.onclick = async () => {
+        if (!confirm("Delete this industry KB?")) return;
+        const res = await fetch(`/crm/industries/${btn.dataset.del}`, { method:"DELETE" });
+        if (res.ok) renderKnowledge();
+        else {
+          const j = await res.json().catch(()=>({}));
+          alert(j.detail || "Delete failed");
+        }
+      };
+    });
+
+    content.querySelectorAll("[data-save]").forEach(btn => {
+      btn.onclick = async () => {
+        const id = btn.dataset.save;
+        const card = content.querySelector(`[data-ind="${id}"]`);
+        const val = (f) => card.querySelector(`[data-f="${f}"]`).value;
+        const faq = [];
+        const blocks = val("faq_raw").split(/\n\s*\n/);
+        blocks.forEach((block, i) => {
+          const lines = block.split("\n").map(l => l.trim()).filter(Boolean);
+          if (!lines.length) return;
+          let q = "", a = "";
+          lines.forEach(line => {
+            if (/^q:/i.test(line)) q = line.replace(/^q:\s*/i, "");
+            else if (/^a:/i.test(line)) a = line.replace(/^a:\s*/i, "");
+            else if (!q) q = line;
+            else a = (a ? a + " " : "") + line;
+          });
+          if (q) faq.push({ id: `faq_${i}`, question: q, answer: a });
+        });
+        const menu = val("menu_raw").split("\n").map((line, i) => {
+          const parts = line.split("|").map(s => s.trim());
+          if (!parts[0]) return null;
+          return { id: `item_${i}`, name: parts[0], unit_price: Number(parts[1] || 0) };
+        }).filter(Boolean);
+        const body = {
+          name: val("name"),
+          industry: val("industry"),
+          niche: val("industry"),
+          phone_number: val("phone_number"),
+          agent_name: val("agent_name"),
+          agent_display_name: val("agent_display_name"),
+          supports_orders: val("supports_orders") === "true",
+          supports_reservations: val("supports_reservations") === "true",
+          supports_meetings: val("supports_meetings") === "true",
+          company: {
+            name: val("name"),
+            short_name: val("name"),
+            helpline: val("helpline"),
+            website: val("website"),
+            hours_en: val("hours_en"),
+          },
+          greetings: { inbound_en: val("inbound_en") },
+          faq,
+          menu,
+        };
+        const res = await fetch(`/crm/industries/${id}`, { method:"PUT", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body) });
+        const msg = card.querySelector(`[data-savemsg="${id}"]`);
+        msg.textContent = res.ok ? "Saved." : ((await res.json().catch(()=>({}))).detail || "Failed");
+      };
+    });
+  }
+
+  load();
+  setInterval(() => { if (page === "dashboard" || page === "calls" || page === "conversations") load(); }, 10000);
+</script>
+</body>
+</html>

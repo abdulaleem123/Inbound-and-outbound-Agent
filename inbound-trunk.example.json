@@ -1,0 +1,7 @@
+{
+  "trunk": {
+    "name": "Inbound — Telnyx",
+    "numbers": ["+1XXXXXXXXXX"],
+    "krisp_enabled": true
+  }
+}

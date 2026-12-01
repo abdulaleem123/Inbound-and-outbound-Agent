@@ -1,0 +1,15 @@
+{
+  "trunk": {
+    "name": "Outbound — Telnyx",
+    "address": "sip.telnyx.com",
+    "numbers": ["+1XXXXXXXXXX"],
+    "authUsername": "YOUR_TELNYX_SIP_USERNAME",
+    "authPassword": "YOUR_TELNYX_SIP_PASSWORD",
+    "headers": {
+      "X-Telnyx-Username": "YOUR_TELNYX_SIP_USERNAME"
+    },
+    "headers_to_attributes": {
+      "X-Telnyx-Username": "authUsername"
+    }
+  }
+}
